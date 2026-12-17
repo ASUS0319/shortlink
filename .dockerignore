@@ -1,0 +1,9 @@
+.git
+.gitignore
+.idea
+docs
+README.md
+*.md
+*.out
+*.test
+bin/
