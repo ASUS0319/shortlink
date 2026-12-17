@@ -4,6 +4,7 @@ import (
 	"awesomeProject/internal/service"
 	"encoding/json"
 	"net/http"
+	"strings"
 )
 
 type Handler struct {
@@ -35,4 +36,13 @@ func (h *Handler) Shorten(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(ShortenResponse{Code: code, URL: req.URL})
+}
+func (h *Handler) Redirect(w http.ResponseWriter, r *http.Request) {
+	code := strings.TrimPrefix(r.URL.Path, "/redirect/")
+	url, err := h.svc.Resolve(code)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	http.Redirect(w, r, strings.Join(url, ""), http.StatusTemporaryRedirect)
 }

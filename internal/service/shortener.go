@@ -30,13 +30,13 @@ func (s *Shortener) Shorten(url string) (string, error) {
 	if err := s.store.Save(url, code); err != nil {
 		return "", err
 	}
-	s.cache.Set(code, url)
+	s.cache.Set(code, []string{url})
 	return code, nil
 }
 
 // Resolve查询短码对应长网址，先查缓存再查存储
 // 查缓存-未命中查库-回填
-func (s *Shortener) Resolve(code string) (string, error) {
+func (s *Shortener) Resolve(code string) ([]string, error) {
 	//命中缓存
 	if url, ok := s.cache.Get(code); ok {
 		return url, nil
@@ -44,9 +44,9 @@ func (s *Shortener) Resolve(code string) (string, error) {
 	//缓存未命中查库
 	url, err := s.store.Get(code)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	//回填
-	s.cache.Set(code, url)
-	return url, nil
+	s.cache.Set(code, []string{url})
+	return []string{url}, nil
 }
