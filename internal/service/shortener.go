@@ -27,7 +27,7 @@ func (s *Shortener) Shorten(url string) (string, error) {
 	id := s.seq.Add(1) //自增
 	code, _ := base62.Encode(id)
 	//先持久化，再写缓存，避免脏数据
-	if err := s.store.Save(url, code); err != nil {
+	if err := s.store.Save(code, url); err != nil {
 		return "", err
 	}
 	s.cache.Set(code, []string{url})

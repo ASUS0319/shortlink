@@ -38,7 +38,7 @@ func (h *Handler) Shorten(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(ShortenResponse{Code: code, URL: req.URL})
 }
 func (h *Handler) Redirect(w http.ResponseWriter, r *http.Request) {
-	code := strings.TrimPrefix(r.URL.Path, "/redirect/")
+	code := strings.TrimPrefix(r.URL.Path, "/shorten/")
 	url, err := h.svc.Resolve(code)
 	if err != nil {
 		http.NotFound(w, r)

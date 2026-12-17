@@ -5,7 +5,8 @@ import "database/sql"
 type MySQLStore struct {
 	db *sql.DB
 }
-//依赖注入
+
+// 依赖注入
 func NewMySQLStore(db *sql.DB) *MySQLStore {
 	return &MySQLStore{db: db}
 }
