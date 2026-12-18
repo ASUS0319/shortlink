@@ -1,103 +1,71 @@
 # 数据库状态
 
-## 结论
+## 现状
 
-**目前主程序用的不是数据库,是内存存储。**
+**主程序已接入 MySQL**(`store.NewMySQLStore`),数据落盘到 `shortlink` 库的 `url` 表。
 
 | 项 | 状态 |
 |---|---|
-| 主程序使用的存储 | **内存存储** `store.NewMemoryStore()` |
-| 数据是否落盘 | ❌ 否,进程退出即丢失 |
-| MySQL 存储实现 | 已有 `internal/store/mysql.go` 的 `MySQLStore` |
-| MySQL 是否接入主程序 | ❌ 未接入 |
-| MySQL 驱动依赖 | ❌ `go.mod` 中没有 |
-| 建表 SQL | ❌ 仓库中没有 |
+| 主程序使用的存储 | MySQL `store.NewMySQLStore(db)` |
+| 数据落盘 | ✅ 是 |
+| MySQL 驱动 | `github.com/go-sql-driver/mysql`(go.mod 已引入) |
+| 内存实现 | `MemoryStore` 保留,可用于无数据库的本地调试 |
 
-## 为什么关闭程序后数据库是空的
-
-`cmd/server/main.go` 里创建存储的代码是:
+`cmd/server/main.go` 中的连接方式:
 
 ```go
-st := store.NewMemoryStore()   // 内存存储,不是数据库
+db, err := sql.Open("mysql", "user:password@tcp(127.0.0.1:3306)/shortlink?parseTime=true")
+// sql.Open 不会真正连接,必须 Ping 一次
+if err := db.Ping(); err != nil { ... }
 ```
 
-`MemoryStore` 内部是两个 `map`(`byCode` / `byURL`)加一把读写锁。
-**程序运行时,短码只存在这两个 map 里;进程一退出,内存释放,数据就没了。**
-所以去数据库里查是空的——程序从头到尾都没有连接过数据库。
+## 表结构
 
-另外,`internal/store/mysql.go` 虽然写了 `MySQLStore`,但:
-
-1. 没有被 `main.go` 使用;
-2. `mysql.go` 只 `import "database/sql"`,**没有导入 MySQL 驱动**;
-3. `go.mod` 里没有任何依赖,所以 `sql.Open("mysql", ...)` 会报
-   `sql: unknown driver "mysql"`;
-4. 仓库里没有建表 SQL。
-
-## 想接入 MySQL 需要三步
-
-### 1. 建库建表
+`url` 表的列:`id`(自增主键)、`code`(短码,**唯一索引 `uk_code`**)、`url`、`created_at`。
 
 ```sql
-CREATE DATABASE IF NOT EXISTS shortlink DEFAULT CHARACTER SET utf8mb4;
-
-USE shortlink;
-
 CREATE TABLE IF NOT EXISTS `url` (
-    `code` VARCHAR(16)   NOT NULL,
-    `url`  VARCHAR(2048) NOT NULL,
-    PRIMARY KEY (`code`),
-    KEY `idx_url` (`url`(255))
-) ENGINE = InnoDB;
+    `id`         INT           NOT NULL AUTO_INCREMENT,
+    `code`       VARCHAR(16)   NOT NULL,
+    `url`        VARCHAR(2048) NOT NULL,
+    `created_at` DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_code` (`code`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 ```
 
-> 表名必须是 `url`,列名必须是 `code` 和 `url`——`mysql.go` 里的 SQL 是写死的。
+> `mysql.go` 的 SQL 写死了表名 `url`、列名 `code` / `url`。
 
-### 2. 引入驱动
+## 发号器恢复(启动时)
 
-```powershell
-go get github.com/go-sql-driver/mysql
+`Shortener.seq` 是进程内 `atomic.Int64`,进程重启会归零;如果不管它,
+重启后第一个短码又会是 `"1"`,而数据库里已经有 `code='1'`,会撞唯一索引:
+
+```
+Error 1062 (23000): Duplicate entry '1' for key 'url.uk_code'
 ```
 
-### 3. 修改 `cmd/server/main.go`
+现在的做法:**启动时从已有短码里恢复发号器**。
 
-```go
-import (
-    "database/sql"
-    _ "github.com/go-sql-driver/mysql"
-    // ...
-)
+- `Store` 接口新增 `MaxID() (int64, error)`
+- `MySQLStore.MaxID()`:`SELECT code FROM url`,用 `base62.Decode` 求出最大编号
+- `MemoryStore.MaxID()`:遍历 `byCode`,解码取最大
+- `Shortener.SetSeq(n)`:把 `seq` 设为 n
+- `main.go` 启动时调用:`svc.SetSeq(maxID)`
 
-func main() {
-    db, err := sql.Open("mysql",
-        "user:password@tcp(127.0.0.1:3306)/shortlink?parseTime=true")
-    if err != nil {
-        slog.Error("open mysql failed", "err", err)
-        os.Exit(1)
-    }
-    // sql.Open 不会真正连接,必须 Ping 一次
-    if err := db.Ping(); err != nil {
-        slog.Error("ping mysql failed", "err", err)
-        os.Exit(1)
-    }
-    defer db.Close()
+这样重启后 `seq` 会从"库里最大编号"继续,不会再产生冲突。
 
-    st := store.NewMySQLStore(db)   // 换成 MySQL
-    // ...
-}
-```
+## 缓存说明
 
-改完启动,创建短链后再查库就能看到数据;重启程序数据也还在。
-
-> 注意:缓存仍然是内存的(`cache.New()`),重启后缓存为空,
-> 但 `Resolve` 会回源到 MySQL 并回填,所以跳转依然正常,
-> 只是第一次访问会查库。
+缓存仍然是内存的(`cache.New()`)。重启后缓存为空,但 `Resolve` 会回源到 MySQL 并回填,
+所以跳转依然正常,只是第一次访问会查库。
 
 ## 相关文件
 
 | 文件 | 说明 |
 |---|---|
 | `internal/store/store.go` | `Store` 接口与 `ErrNotFound` |
-| `internal/store/memory.go` | 内存实现(当前使用) |
-| `internal/store/mysql.go` | MySQL 实现(未接入) |
+| `internal/store/memory.go` | 内存实现 |
+| `internal/store/mysql.go` | MySQL 实现(当前使用) |
 | `docs/store-memory.md` | 内存存储设计笔记 |
 | `docs/store-mysql.md` | MySQL 实现笔记 |

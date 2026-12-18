@@ -1,10 +1,12 @@
 package handler
 
 import (
-	"awesomeProject/internal/service"
-	"encoding/json"
 	"net/http"
 	"strings"
+
+	"github.com/gin-gonic/gin"
+
+	"awesomeProject/internal/service"
 )
 
 type Handler struct {
@@ -18,31 +20,36 @@ func New(svc *service.Shortener) *Handler {
 type ShortenRequest struct {
 	URL string `json:"url"`
 }
+
 type ShortenResponse struct {
 	URL  string `json:"url"`
 	Code string `json:"code"`
 }
 
-func (h *Handler) Shorten(w http.ResponseWriter, r *http.Request) {
+// Shorten 处理 POST /shorten
+func (h *Handler) Shorten(c *gin.Context) {
 	var req ShortenRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.URL == "" {
-		http.Error(w, "invalid request", http.StatusBadRequest)
+	if err := c.ShouldBindJSON(&req); err != nil || req.URL == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
 		return
 	}
+
 	code, err := h.svc.Shorten(req.URL)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(ShortenResponse{Code: code, URL: req.URL})
+
+	c.JSON(http.StatusOK, ShortenResponse{Code: code, URL: req.URL})
 }
-func (h *Handler) Redirect(w http.ResponseWriter, r *http.Request) {
-	code := strings.TrimPrefix(r.URL.Path, "/shorten/")
+
+// Redirect 处理 GET /shorten/:code
+func (h *Handler) Redirect(c *gin.Context) {
+	code := c.Param("code")
 	url, err := h.svc.Resolve(code)
 	if err != nil {
-		http.NotFound(w, r)
+		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 		return
 	}
-	http.Redirect(w, r, strings.Join(url, ""), http.StatusTemporaryRedirect)
+	c.Redirect(http.StatusTemporaryRedirect, strings.Join(url, ""))
 }

@@ -17,6 +17,12 @@ func New(st store.Store, c *cache.Cache) *Shortener {
 	return &Shortener{store: st, cache: c}
 }
 
+// SetSeq 把发号器的当前值设为 n(启动时从存储恢复),
+// 之后 Add(1) 会得到 n+1。
+func (s *Shortener) SetSeq(n int64) {
+	s.seq.Store(n)
+}
+
 // shorten创建短链，同一个网址返回已有短码（幂等）
 func (s *Shortener) Shorten(url string) (string, error) {
 	//幂等检查

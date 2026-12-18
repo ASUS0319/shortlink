@@ -12,4 +12,6 @@ type Store interface {
 	Get(code string) (string, error) //根基短码查网址
 
 	Exists(url string) (string, bool) //根据网址查是否生成过短码
+
+	MaxID() (int64, error) //已有短码中的最大编号,启动时用来恢复发号器
 }

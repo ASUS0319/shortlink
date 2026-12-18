@@ -26,9 +26,10 @@
 
 | 项 | 说明 |
 |---|---|
-| 语言 | Go 1.27(`net/http` 标准库) |
+| 语言 | Go 1.27 |
+| Web 框架 | Gin v1.12 |
 | 编码 | base62(`internal/base62`) |
-| 存储 | 内存(`map` + `sync.RWMutex`);MySQL 代码已写但未接入 |
+| 存储 | MySQL(`database/sql` + `go-sql-driver/mysql`);内存实现保留 |
 | 缓存 | 内存缓存(暂无 TTL) |
 | 日志 | `log/slog`(JSON) |
 
@@ -55,7 +56,8 @@
 |---|---|
 | base62 编解码 | ✅ 完成,含单元测试 |
 | 内存存储 | ✅ 完成(双 map + 读写锁) |
-| MySQL 存储 | 🚧 代码已有,**未接入主程序**,缺驱动依赖与建表 SQL |
+| MySQL 存储 | ✅ 已接入主程序(驱动 + 表 + 启动恢复发号器) |
+| Web 框架 | ✅ Gin(handler 与中间件均为 Gin 写法) |
 | service 层 | ✅ 幂等创建 + Cache-Aside 查询 |
 | HTTP handler | ✅ 创建 / 跳转两个接口 |
 | 缓存实现 | ✅ 内存缓存(无 TTL、无淘汰) |
@@ -85,16 +87,14 @@
 
 ## 数据库状态
 
-**当前主程序使用的是内存存储(`store.NewMemoryStore`)**,数据保存在进程内存里,
-**程序退出后数据就会丢失**,数据库里自然是空的。
+主程序当前使用 **MySQL**(`store.NewMySQLStore`),数据落盘到 `shortlink` 库的 `url` 表。
+内存实现 `MemoryStore` 仍保留,可用于无数据库的本地调试。
 
-`internal/store/mysql.go` 中已经写好了 `MySQLStore`,但还没有接入:
+- 表 `url`:列 `id`(自增)、`code`、`url`、`created_at`;**`code` 有唯一索引**
+- 启动时通过 `Store.MaxID()` 读出已有短码的最大编号并恢复发号器,
+  避免重启后短码从 `"1"` 重新开始而撞上已有数据
 
-- 主程序 `cmd/server/main.go` 里调用的是 `store.NewMemoryStore()`,不是 `NewMySQLStore`
-- `go.mod` 里没有 MySQL 驱动依赖
-- 仓库里没有建表 SQL
-
-详见 [docs/database.md](docs/database.md)(建表语句 + 接入步骤)。
+详见 [docs/database.md](docs/database.md)。
 
 ## 运行
 

@@ -1,6 +1,10 @@
 package store
 
-import "sync"
+import (
+	"sync"
+
+	"awesomeProject/internal/base62"
+)
 
 type MemoryStore struct {
 	mu sync.RWMutex //sync.RWMutex 读写锁，读可以并发，写独占，//保护两个map的一致性
@@ -39,4 +43,18 @@ func (s *MemoryStore) Exists(url string) (string, bool) { //只读
 	defer s.mu.RUnlock()
 	url, ok := s.byURL[url]
 	return url, ok
+}
+
+// MaxID 返回已有短码中最大的编号(解码 base62 得到),用于启动时恢复发号器。
+func (s *MemoryStore) MaxID() (int64, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var max int64
+	for code := range s.byCode {
+		if id, err := base62.Decode(code); err == nil && id > max {
+			max = id
+		}
+	}
+	return max, nil
 }
