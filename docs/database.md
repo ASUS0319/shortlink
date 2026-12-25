@@ -25,15 +25,26 @@ if err := db.Ping(); err != nil { ... }
 
 ```sql
 CREATE TABLE IF NOT EXISTS `url` (
-    `id`         INT           NOT NULL AUTO_INCREMENT,
-    `code`       VARCHAR(16)   NOT NULL,
+    `id`         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    `code`       VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     `url`        VARCHAR(2048) NOT NULL,
     `created_at` DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_code` (`code`)
+    UNIQUE KEY `uk_code` (`code`),
+    UNIQUE KEY `uk_url` (`url`(255))
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 ```
 
+> **`code` 必须是 `ascii_bin`(大小写敏感)**:base62 字符表包含大小写,
+> 而 MySQL 默认的 `utf8mb4_0900_ai_ci` 大小写不敏感——`A`(编号 10)和 `a`(编号 36)
+> 会被当成同一个短码,第 36 个短码插入时会报 `Error 1062`。
+> 2026-12-25 已执行:
+>
+> ```sql
+> ALTER TABLE `url`
+>     MODIFY `code` VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL;
+> ```
+>
 > `mysql.go` 的 SQL 写死了表名 `url`、列名 `code` / `url`。
 
 ## 发号器恢复(启动时)
