@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"log/slog"
+	"net/http"
 	"os"
 
 	"github.com/gin-gonic/gin"
@@ -58,6 +59,16 @@ func main() {
 		middleware.AccessLog(),
 		middleware.Recovery(),
 	)
+
+	// 路由不存在 / 方法不允许时,也返回中文 JSON
+	r.HandleMethodNotAllowed = true
+	r.NoRoute(func(c *gin.Context) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "接口不存在"})
+	})
+	r.NoMethod(func(c *gin.Context) {
+		c.JSON(http.StatusMethodNotAllowed, gin.H{"error": "请求方法不允许"})
+	})
+
 	r.POST("/shorten", h.Shorten)
 	r.GET("/shorten/:code", h.Redirect)
 
